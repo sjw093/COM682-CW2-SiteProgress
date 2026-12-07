@@ -1,0 +1,33 @@
+name: Deploy SiteProgress static site to Azure Blob
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate static assets
+        run: |
+          test -f index.html
+          grep -q "SiteProgress" index.html
+
+      - name: Upload index.html to $web
+        uses: azure/CLI@v2
+        with:
+          inlineScript: |
+            az storage blob upload \
+              --connection-string "${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}" \
+              --container-name '$web' \
+              --file index.html \
+              --name index.html \
+              --overwrite
+
+      - name: Smoke test
+        run: |
+          curl -fsS "https://stsiteprogj5cw2.z1.web.core.windows.net/" | grep -q "SiteProgress"
