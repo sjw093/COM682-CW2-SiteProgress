@@ -6,8 +6,10 @@ on:
   workflow_dispatch:
 
 jobs:
-  deploy:
+  validate-and-deploy:
     runs-on: ubuntu-latest
+    env:
+      AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -16,18 +18,21 @@ jobs:
         run: |
           test -f index.html
           grep -q "SiteProgress" index.html
+          echo "Static assets OK"
 
       - name: Upload index.html to $web
+        if: env.AZURE_STORAGE_CONNECTION_STRING != ''
         uses: azure/CLI@v2
         with:
           inlineScript: |
             az storage blob upload \
-              --connection-string "${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}" \
+              --connection-string "$AZURE_STORAGE_CONNECTION_STRING" \
               --container-name '$web' \
               --file index.html \
               --name index.html \
               --overwrite
 
-      - name: Smoke test
+      - name: Smoke test live site
         run: |
           curl -fsS "https://stsiteprogj5cw2.z1.web.core.windows.net/" | grep -q "SiteProgress"
+          echo "Live site OK"
