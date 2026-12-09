@@ -104,6 +104,11 @@
     min-height: 250px;
   }
   .thumb { width: 100%; height: 150px; object-fit: cover; background: #0a1220; display: block; }
+  .thumb-fallback { width: 100%; height: 150px; display: flex; align-items: center; justify-content: center; background: #0a1220; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
+  .edit-box { display: flex; flex-direction: column; gap: 8px; }
+  .edit-box textarea { min-height: 58px; font-size: 13px; }
+  .edit-actions { display: flex; gap: 8px; }
+  .edit-actions button { flex: 1; }
   .card-body { padding: 12px 13px 13px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
   .caption { font-size: 13px; line-height: 1.4; margin: 0; }
   .meta { color: var(--muted); font-size: 11px; line-height: 1.5; }
@@ -135,7 +140,7 @@
 <header>
   <div class="brand">
     <h1>SiteProgress</h1>
-    <p>Construction progress photo log · Azure Blob + SQL + Logic Apps</p>
+    <p>Construction progress photo log · Blob Storage, Azure SQL and Logic Apps</p>
   </div>
   <div class="badge">COM682 · CW2</div>
 </header>
@@ -143,30 +148,30 @@
 <main>
   <section class="panel">
     <h2>New progress photo</h2>
-    <p class="hint">Upload a JPEG/PNG to Blob, then save its metadata through the create endpoint.</p>
+    <p class="hint">Pick a photo, add a caption, then upload. The image goes to Blob; the details go to SQL.</p>
 
     <label for="file">Photo</label>
     <input id="file" type="file" accept="image/jpeg,image/png" />
 
     <div class="row">
       <div>
-        <label for="siteId">Site ID</label>
+        <label for="siteId">Site</label>
         <input id="siteId" type="number" min="1" value="1" />
       </div>
       <div>
-        <label for="uploadedBy">Uploaded by</label>
+        <label for="uploadedBy">Uploaded by (user ID)</label>
         <input id="uploadedBy" type="number" min="1" value="1" />
       </div>
     </div>
 
     <label for="caption">Caption</label>
-    <textarea id="caption" placeholder="e.g. Level 2 slab poured, north elevation"></textarea>
+    <textarea id="caption" placeholder="Level 2 slab poured, north elevation"></textarea>
 
     <label for="capturedAt">Captured at</label>
     <input id="capturedAt" type="datetime-local" />
 
     <button id="uploadBtn" class="primary">Upload photo</button>
-    <div id="status" class="status"></div>
+    <div id="status" class="status" aria-live="polite"></div>
   </section>
 
   <section class="panel">
@@ -176,11 +181,11 @@
       <button id="refreshBtn" class="ghost">Refresh</button>
     </div>
     <div id="gallery" class="grid"></div>
-    <div id="empty" class="empty">No photos yet. Upload the first progress photo.</div>
+    <div id="empty" class="empty">No photos yet. Pick a JPEG or PNG on the left to add the first one.</div>
   </section>
 </main>
 
-<script src="config.js"></script>
+<script src="config.js?v=20261210ab"></script>
 <script>
 (() => {
   const cfg = window.APP_CONFIG || {};
@@ -192,7 +197,7 @@
 
   const missing = ["web", "blob", "sas", "raa", "cia", "ria", "uia", "dia"].filter((k) => !cfg[k]);
   if (missing.length) {
-    setStatus("Missing config: " + missing.join(", ") + ". Deploy config.js next to index.html.", "err");
+    setStatus("This page is missing its configuration (" + missing.join(", ") + "). Add the values to config.js and reload.", "err");
   }
 
   function setStatus(message, kind) {
@@ -218,7 +223,11 @@
 
   function imageUrl(blobPath) {
     if (!blobPath) return "";
-    if (/^https?:\/\//i.test(blobPath)) return blobPath;
+    const sas = String(cfg.sas || "");
+    if (/^https?:\/\//i.test(blobPath)) {
+      if (!sas) return blobPath;
+      return blobPath + (blobPath.includes("?") ? "&" : "?") + sas;
+    }
     const base = String(cfg.blob || cfg.web || "").replace(/\/+$/, "");
     const path = String(blobPath).replace(/^\/+/, "").replace(/^photos\//, "");
     return `${base}/photos/${path}?${cfg.sas}`;
@@ -228,6 +237,16 @@
     if (!value) return new Date().toISOString();
     const d = new Date(value);
     return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+  }
+
+  function formatDate(value) {
+    if (!value) return "Unknown date";
+    const d = new Date(value);
+    if (isNaN(d.getTime())) return String(value);
+    return d.toLocaleString("en-GB", {
+      day: "numeric", month: "short", year: "numeric",
+      hour: "2-digit", minute: "2-digit"
+    });
   }
 
   function safeName(name) {
@@ -247,7 +266,13 @@
       img.className = "thumb";
       img.alt = row.Caption || "Progress photo";
       img.src = imageUrl(row.BlobPath);
-      img.onerror = () => { img.style.visibility = "hidden"; };
+      img.onerror = () => {
+        img.remove();
+        const fallback = document.createElement("div");
+        fallback.className = "thumb-fallback";
+        fallback.textContent = "Image unavailable";
+        card.insertBefore(fallback, body);
+      };
 
       const body = document.createElement("div");
       body.className = "card-body";
@@ -258,7 +283,7 @@
 
       const meta = document.createElement("div");
       meta.className = "meta";
-      meta.textContent = `Photo ${row.PhotoID} · Site ${row.SiteID} · ${row.CapturedAt || ""} · ${row.ContentType || ""}`;
+      meta.textContent = `Photo ${row.PhotoID} · Site ${row.SiteID} · ${formatDate(row.CapturedAt)} · ${row.ContentType || ""}`;
 
       const actions = document.createElement("div");
       actions.className = "card-actions";
@@ -267,7 +292,7 @@
       translate.className = "ghost";
       translate.textContent = "Translate";
       const translation = document.createElement("p");
-      translation.className = "meta";
+      translation.className = "translate";
       translate.onclick = async () => {
         translate.disabled = true;
         translation.textContent = "Translating...";
@@ -277,10 +302,15 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ text: row.Caption || `Photo ${row.PhotoID}`, to: "fr" })
           });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          translation.textContent = (await res.text()).trim();
+          if (!res.ok) throw new Error(`Translation returned HTTP ${res.status}.`);
+          let text = (await res.text()).trim();
+          try {
+            const parsed = JSON.parse(text);
+            text = parsed.translation || parsed.text || text;
+          } catch { /* plain text response */ }
+          translation.textContent = "French: " + text;
         } catch (err) {
-          translation.textContent = "Translate failed: " + (err.message || err);
+          translation.textContent = "Could not translate this caption. " + (err.message || err);
         } finally {
           translate.disabled = false;
         }
@@ -289,26 +319,65 @@
       const edit = document.createElement("button");
       edit.className = "ghost";
       edit.textContent = "Edit";
-      edit.onclick = async () => {
-        const next = prompt("New caption", row.Caption || "");
-        if (next === null) return;
-        try {
-          await call(cfg.uia, { id: row.PhotoID, caption: next, capturedAt: row.CapturedAt });
-          setStatus(`Photo ${row.PhotoID} updated.`, "ok");
-          await load();
-        } catch (err) { setStatus(String(err.message || err), "err"); }
+      edit.onclick = () => {
+        if (card.querySelector(".edit-box")) return;
+        const box = document.createElement("div");
+        box.className = "edit-box";
+        const input = document.createElement("textarea");
+        input.value = row.Caption || "";
+        input.maxLength = 500;
+        input.rows = 2;
+        const actions = document.createElement("div");
+        actions.className = "edit-actions";
+        const save = document.createElement("button");
+        save.className = "primary";
+        save.style.marginTop = "0";
+        save.textContent = "Save";
+        const cancel = document.createElement("button");
+        cancel.className = "ghost";
+        cancel.textContent = "Cancel";
+        save.onclick = async () => {
+          const next = input.value.trim();
+          if (!next) { setStatus("Add a caption before saving.", "err"); return; }
+          save.disabled = true;
+          try {
+            await call(cfg.uia, { id: row.PhotoID, caption: next, capturedAt: row.CapturedAt });
+            setStatus(`Photo ${row.PhotoID} updated.`, "ok");
+            await load();
+          } catch (err) {
+            setStatus("Could not save the caption. " + (err.message || err), "err");
+            save.disabled = false;
+          }
+        };
+        cancel.onclick = () => box.replaceWith(caption);
+        actions.append(save, cancel);
+        box.append(input, actions);
+        caption.replaceWith(box);
+        input.focus();
       };
 
       const del = document.createElement("button");
       del.className = "danger";
       del.textContent = "Delete";
       del.onclick = async () => {
-        if (!confirm(`Delete photo ${row.PhotoID}?`)) return;
+        if (!confirm(`Delete photo ${row.PhotoID}? This removes the database row and the image.`)) return;
+        del.disabled = true;
         try {
           await call(cfg.dia, { id: row.PhotoID });
+          if (row.BlobPath) {
+            const res = await fetch(imageUrl(row.BlobPath), { method: "DELETE" });
+            if (!res.ok && res.status !== 404) {
+              setStatus(`Photo ${row.PhotoID} was removed from SQL, but the image could not be deleted (HTTP ${res.status}).`, "err");
+              await load();
+              return;
+            }
+          }
           setStatus(`Photo ${row.PhotoID} deleted.`, "ok");
           await load();
-        } catch (err) { setStatus(String(err.message || err), "err"); }
+        } catch (err) {
+          setStatus("Could not delete the photo. " + (err.message || err), "err");
+          del.disabled = false;
+        }
       };
 
       actions.append(edit, translate, del);
@@ -320,26 +389,41 @@
 
   async function load() {
     if (!cfg.raa) return;
+    const refresh = $("refreshBtn");
+    if (refresh) refresh.disabled = true;
     try {
       const data = await call(cfg.raa, {});
       const rows = data?.ResultSets?.Table1 || data?.resultSets?.Table1 || data;
       render(rows);
     } catch (err) {
-      setStatus("Could not load photos: " + (err.message || err), "err");
+      setStatus("Could not load photos. " + (err.message || err) + " Try Refresh.", "err");
+    } finally {
+      if (refresh) refresh.disabled = false;
     }
   }
 
   async function upload() {
     const file = $("file").files[0];
     if (!file) { setStatus("Choose a JPEG or PNG first.", "err"); return; }
-    if (!cfg.web || !cfg.sas || !cfg.cia) return;
+    if (!/^image\/(jpeg|png)$/.test(file.type)) {
+      setStatus("That file is not a JPEG or PNG. Pick an image.", "err");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setStatus("That image is over 10 MB. Pick a smaller file.", "err");
+      return;
+    }
+    if (!cfg.web || !cfg.sas || !cfg.cia) {
+      setStatus("The upload settings are incomplete. Check config.js and reload.", "err");
+      return;
+    }
     const button = $("uploadBtn");
     button.disabled = true;
     try {
       const blobName = `${Date.now()}-${safeName(file.name)}`;
       const blobPath = `photos/${blobName}`;
       const blobUrl = `${String(cfg.blob || cfg.web).replace(/\/+$/, "")}/photos/${blobName}?${cfg.sas}`;
-      setStatus("Uploading image to Blob…");
+      setStatus("Uploading photo...");
       const put = await fetch(blobUrl, {
         method: "PUT",
         headers: {
@@ -349,10 +433,10 @@
         body: file
       });
       if (!put.ok) {
-        throw new Error(`Blob upload failed: HTTP ${put.status}`);
+        throw new Error(`Blob upload failed (HTTP ${put.status}). The SAS may have expired.`);
       }
 
-      setStatus("Saving metadata…");
+      setStatus("Saving details...");
       const created = await call(cfg.cia, {
         siteId: Number($("siteId").value || 1),
         uploadedBy: Number($("uploadedBy").value || 1),
