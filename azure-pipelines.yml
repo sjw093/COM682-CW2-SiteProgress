@@ -1,0 +1,27 @@
+trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+    displayName: Checkout GitHub repository
+
+  - script: |
+      test -f index.html
+      grep -q "SiteProgress" index.html
+      echo "Static assets OK"
+    displayName: Validate static assets
+
+  - script: |
+      curl -fsS "https://stsiteprogj5cw2.z1.web.core.windows.net/" | grep -q "SiteProgress"
+      echo "Live site OK"
+    displayName: Smoke test live site
