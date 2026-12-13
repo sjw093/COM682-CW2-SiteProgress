@@ -1,0 +1,13 @@
+config.js
+config.backup.js
+config_new.js
+*.zip
+*.log
+*.msi
+*.whl
+chunk*.txt
+cred.txt
+evidence/
+PAUSE_NOTES.md
+PROGRESS.md
+*.mp4

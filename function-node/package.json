@@ -1,0 +1,9 @@
+{
+  "name": "siteprog-functions",
+  "version": "1.0.0",
+  "description": "SiteProgress stats function",
+  "main": "src/functions/*.js",
+  "dependencies": {
+    "@azure/functions": "^4.0.0"
+  }
+}
