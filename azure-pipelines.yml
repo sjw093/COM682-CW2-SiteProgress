@@ -9,19 +9,23 @@ pr:
       - main
 
 pool:
-  vmImage: ubuntu-latest
+  name: Default
+  demands:
+    - agent.os -equals Windows_NT
 
 steps:
   - checkout: self
     displayName: Checkout GitHub repository
 
-  - script: |
-      test -f index.html
-      grep -q "SiteProgress" index.html
-      echo "Static assets OK"
+  - powershell: |
+      if (-not (Test-Path index.html)) { throw "index.html missing" }
+      if (-not (Select-String -Path index.html -Pattern "SiteProgress" -Quiet)) { throw "SiteProgress marker missing" }
+      Write-Host "Static assets OK"
     displayName: Validate static assets
 
-  - script: |
-      curl -fsS "https://stsiteprogj5cw2.z1.web.core.windows.net/" | grep -q "SiteProgress"
-      echo "Live site OK"
+  - powershell: |
+      $response = Invoke-WebRequest -Uri "https://stsiteprogj5cw2.z1.web.core.windows.net/" -UseBasicParsing
+      if ($response.StatusCode -ne 200) { throw "Live site returned $($response.StatusCode)" }
+      if ($response.Content -notmatch "SiteProgress") { throw "Live site content missing marker" }
+      Write-Host "Live site OK"
     displayName: Smoke test live site
