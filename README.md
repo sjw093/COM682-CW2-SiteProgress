@@ -102,7 +102,7 @@ The screenshots in the submission show the upload, the gallery, and the translat
 
 - Static website in Blob instead of App Service.
 - Direct browser-to-Blob upload with an account SAS instead of a Function proxy. The Function App is used for the read-only statistics endpoint instead.
-- GitHub Actions instead of Azure DevOps Pipelines.
+- Azure DevOps Pipelines connected to GitHub instead of the manual deployment assumed in CW1.
 - Azure Translator and the Azure Function statistics endpoint are the two advanced features. QnA was abandoned because the student subscription could not provision a QnA-enabled Language resource.
 
 ## Video
